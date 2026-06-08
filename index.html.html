@@ -1,0 +1,1329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Software Application Manager — Employbridge IT</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.47.0/tabler-icons.min.css">
+
+<!-- ═══════════════════════════════════════════════════
+     MICROSOFT GRAPH API / MSAL INTEGRATION
+     To connect to your real SharePoint Excel file:
+     1. Register an app in Azure AD (portal.azure.com → App Registrations)
+     2. Add permissions: Sites.Read.All, Files.Read.All
+     3. Replace AZURE_CONFIG values below with your real values
+     4. Set USE_LIVE_DATA = true
+     ═══════════════════════════════════════════════════ -->
+<script src="https://alcdn.msauth.net/browser/2.38.1/js/msal-browser.min.js"></script>
+
+<style>
+/* ── BRAND TOKENS ── */
+:root{
+  --eb-navy:#001166;
+  --eb-navy-dark:#000d4d;
+  --eb-navy-mid:#001a80;
+  --eb-navy-light:#e8ebf8;
+  --eb-purple:#9933EB;
+  --eb-purple-dark:#7a1fcc;
+  --eb-purple-light:#f3e8fd;
+  --eb-teal:#00EEBB;
+  --eb-teal-dark:#00c99d;
+  --eb-teal-light:#e0fdf6;
+  --eb-blue:#0033EB;
+  --eb-blue-light:#e6ebff;
+  --eb-gray:#EBEBEB;
+  --eb-gray-mid:#9ca3af;
+  --eb-gray-dark:#61646A;
+  --sidebar-w:230px;
+  --topbar-h:58px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:#f3f4f8;color:#12163a}
+
+/* ══ TOPBAR ══ */
+.topbar{position:fixed;top:0;left:0;right:0;height:var(--topbar-h);background:var(--eb-navy);display:flex;align-items:center;padding:0 20px;gap:14px;z-index:200;box-shadow:0 2px 12px rgba(0,17,102,.4)}
+.logo-wrap{display:flex;align-items:center;gap:0;flex-shrink:0}
+.topbar-div{width:1px;height:28px;background:rgba(255,255,255,.15);margin:0 8px}
+.topbar-title{font-size:13px;color:rgba(255,255,255,.7);font-weight:400}
+.topbar-right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.topbar-pill{background:var(--eb-teal);color:var(--eb-navy);font-size:11px;font-weight:700;padding:3px 10px;border-radius:12px;letter-spacing:.3px;flex-shrink:0}
+.topbar-btn{background:none;border:none;cursor:pointer;color:rgba(255,255,255,.55);font-size:18px;padding:4px;border-radius:6px;transition:color .15s;display:flex;align-items:center}
+.topbar-btn:hover{color:#fff}
+.topbar-avatar{width:32px;height:32px;border-radius:50%;background:rgba(255,255,255,.1);border:1.5px solid rgba(255,255,255,.25);display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.75);font-size:14px;cursor:pointer;flex-shrink:0}
+.topbar-user-name{font-size:12px;color:rgba(255,255,255,.7);font-weight:500}
+
+/* ══ LAYOUT ══ */
+.app-shell{display:flex;padding-top:var(--topbar-h);height:100vh}
+.sidebar{position:fixed;top:var(--topbar-h);left:0;bottom:0;width:var(--sidebar-w);background:var(--eb-navy-dark);display:flex;flex-direction:column;padding:16px 0;border-right:1px solid rgba(255,255,255,.04);overflow-y:auto;z-index:100}
+.main-content{margin-left:var(--sidebar-w);flex:1;overflow-y:auto;height:100%;padding:24px}
+
+/* ══ SIDEBAR ══ */
+.nav-section{font-size:10px;font-weight:700;color:rgba(255,255,255,.28);text-transform:uppercase;letter-spacing:1px;padding:0 18px;margin:18px 0 5px}
+.nav-section:first-child{margin-top:0}
+.nav-item{display:flex;align-items:center;gap:10px;padding:9px 18px;font-size:13px;color:rgba(255,255,255,.55);cursor:pointer;border-left:3px solid transparent;transition:all .15s;user-select:none}
+.nav-item i{font-size:16px;flex-shrink:0}
+.nav-item:hover{background:rgba(255,255,255,.05);color:rgba(255,255,255,.85)}
+.nav-item.active{background:rgba(153,51,235,.18);color:#fff;border-left-color:var(--eb-purple);font-weight:600}
+.nav-item.active i{color:var(--eb-teal)}
+.nav-count{margin-left:auto;font-size:10px;background:rgba(0,238,187,.12);color:var(--eb-teal);padding:2px 7px;border-radius:8px;font-weight:700}
+.sidebar-footer{margin-top:auto;padding:14px 18px;border-top:1px solid rgba(255,255,255,.07)}
+.sidebar-footer p{font-size:11px;color:rgba(255,255,255,.22);line-height:1.7}
+.data-source-badge{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:10px;padding:5px 8px;border-radius:6px;background:rgba(255,255,255,.06);color:rgba(255,255,255,.45)}
+.data-source-badge .ds-dot{width:6px;height:6px;border-radius:50%;background:#f0a500;flex-shrink:0}
+.data-source-badge .ds-dot.live{background:var(--eb-teal)}
+
+/* ══ PAGE SECTIONS (views) ══ */
+.view{display:none}
+.view.active{display:block}
+
+/* ══ PAGE HEADER ══ */
+.page-header{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:20px;flex-wrap:wrap;gap:12px}
+.ph-left h2{font-size:20px;font-weight:700;color:var(--eb-navy);letter-spacing:-.3px}
+.ph-left p{font-size:13px;color:var(--eb-gray-dark);margin-top:3px}
+.ph-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn{padding:7px 15px;border-radius:7px;font-size:12px;font-weight:600;cursor:pointer;border:none;font-family:inherit;display:inline-flex;align-items:center;gap:6px;transition:all .15s;letter-spacing:.1px;white-space:nowrap}
+.btn-primary{background:var(--eb-purple);color:#fff}
+.btn-primary:hover{background:var(--eb-purple-dark)}
+.btn-secondary{background:#fff;color:var(--eb-navy);border:1.5px solid #dde0ef}
+.btn-secondary:hover{border-color:var(--eb-purple);color:var(--eb-purple)}
+.btn-teal{background:var(--eb-teal);color:var(--eb-navy)}
+.btn-teal:hover{background:var(--eb-teal-dark)}
+.btn-danger{background:#fde8ef;color:#8b1f45;border:1.5px solid #f9b8cc}
+.btn-danger:hover{background:#f9b8cc}
+.btn-sm{padding:5px 11px;font-size:11px}
+
+/* ══ METRIC CARDS ══ */
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin-bottom:22px}
+.mc{background:#fff;border-radius:10px;padding:16px 18px;border:1.5px solid #e4e8f0;position:relative;overflow:hidden;transition:box-shadow .15s,transform .15s;cursor:default}
+.mc:hover{box-shadow:0 4px 18px rgba(0,17,102,.09);transform:translateY(-1px)}
+.mc-bar{position:absolute;top:0;left:0;right:0;height:3px;border-radius:10px 10px 0 0}
+.mc-label{font-size:10px;font-weight:700;color:var(--eb-gray-dark);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px}
+.mc-value{font-size:26px;font-weight:700;color:var(--eb-navy);line-height:1}
+.mc-sub{font-size:11px;color:var(--eb-gray-mid);margin-top:5px}
+.mc-icon{position:absolute;right:14px;bottom:10px;font-size:28px;color:rgba(0,17,102,.055)}
+
+/* ══ TABS ══ */
+.tab-bar{display:flex;background:#fff;border:1.5px solid #e4e8f0;border-radius:10px;padding:4px;gap:3px;margin-bottom:16px;flex-wrap:wrap}
+.tab{padding:7px 15px;border-radius:7px;font-size:12px;font-weight:600;cursor:pointer;border:none;background:none;color:var(--eb-gray-dark);font-family:inherit;display:flex;align-items:center;gap:6px;transition:all .15s}
+.tab i{font-size:14px}
+.tab:hover{color:var(--eb-navy)}
+.tab.active{background:var(--eb-navy);color:#fff}
+.tcnt{font-size:10px;padding:1px 7px;border-radius:8px;background:rgba(255,255,255,.18)}
+.tab:not(.active) .tcnt{background:var(--eb-navy-light);color:var(--eb-navy)}
+
+/* ══ TAB PANES ══ */
+.tab-pane{display:none}
+.tab-pane.active{display:block}
+
+/* ══ FILTER BAR ══ */
+.filter-bar{background:#fff;border:1.5px solid #e4e8f0;border-radius:10px;padding:11px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.filter-label{font-size:12px;font-weight:600;color:var(--eb-gray-dark);white-space:nowrap;display:flex;align-items:center;gap:5px}
+.filter-bar input,.filter-bar select{font-size:12px;padding:6px 10px;border:1.5px solid #e4e8f0;border-radius:7px;color:var(--eb-navy);background:#fff;outline:none;font-family:inherit;transition:border-color .15s}
+.filter-bar input:focus,.filter-bar select:focus{border-color:var(--eb-purple)}
+.filter-sep{width:1px;height:20px;background:#e4e8f0;flex-shrink:0}
+.filter-count{font-size:11px;color:var(--eb-gray-mid);margin-left:auto;white-space:nowrap}
+
+/* ══ MONTH ACCORDION ══ */
+.month-block{margin-bottom:8px}
+.mhdr{display:flex;align-items:center;gap:10px;padding:11px 16px;background:#fff;border-radius:10px;border:1.5px solid #e4e8f0;cursor:pointer;user-select:none;transition:all .15s}
+.mhdr:hover{border-color:#c5cce8}
+.mhdr.open{border-radius:10px 10px 0 0;border-bottom-color:transparent}
+.mhdr-icon{width:30px;height:30px;background:var(--eb-navy-light);border-radius:7px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.mhdr-icon i{font-size:15px;color:var(--eb-navy)}
+.mhdr-name{font-size:13px;font-weight:700;color:var(--eb-navy)}
+.mhdr-pill{font-size:11px;padding:3px 10px;border-radius:10px;background:var(--eb-purple-light);color:var(--eb-purple);font-weight:700}
+.mhdr-acv{font-size:12px;color:var(--eb-gray-dark)}
+.mhdr-acv b{color:var(--eb-navy);font-weight:700}
+.mhdr-aop{font-size:12px;color:var(--eb-gray-dark);margin-left:4px}
+.mhdr-aop b{color:var(--eb-blue);font-weight:700}
+.mhdr-chev{margin-left:auto;font-size:16px;color:var(--eb-gray-mid);transition:transform .2s}
+.mhdr.open .mhdr-chev{transform:rotate(180deg)}
+.mbody{background:#fff;border:1.5px solid #e4e8f0;border-top:none;border-radius:0 0 10px 10px;overflow:hidden}
+.empty-month{padding:14px 18px;font-size:12px;color:var(--eb-gray-mid);display:flex;align-items:center;gap:8px;font-style:italic}
+
+/* ══ TABLE ══ */
+.tbl-wrap{overflow-x:auto}
+.app-table{width:100%;border-collapse:collapse;font-size:12px}
+.app-table thead tr{background:#f7f8fc}
+.app-table th{text-align:left;padding:8px 14px;font-size:10px;font-weight:700;color:var(--eb-gray-dark);border-bottom:1.5px solid #e4e8f0;white-space:nowrap;text-transform:uppercase;letter-spacing:.4px;cursor:pointer;user-select:none;transition:background .15s}
+.app-table th:hover{background:#eef0f8}
+.app-table th .sort-icon{margin-left:4px;opacity:.4;font-size:10px}
+.app-table th.sorted .sort-icon{opacity:1;color:var(--eb-purple)}
+.app-table td{padding:9px 14px;border-bottom:1px solid #f0f1f8;color:#12163a;vertical-align:middle}
+.app-table tr:last-child td{border-bottom:none}
+.app-table tbody tr:hover td{background:#f8f9ff}
+.app-name-cell{font-weight:600;color:var(--eb-navy);display:flex;align-items:center;gap:8px;min-width:160px}
+.app-dot{width:7px;height:7px;border-radius:50%;background:var(--eb-teal);flex-shrink:0}
+
+/* ══ BADGES ══ */
+.badge{display:inline-flex;align-items:center;font-size:10px;padding:3px 9px;border-radius:12px;font-weight:700;white-space:nowrap;gap:3px;line-height:1.4}
+.badge i{font-size:10px}
+.b-active{background:#e0fdf6;color:#006b50}
+.b-eval{background:var(--eb-purple-light);color:#6b1faa}
+.b-new{background:var(--eb-blue-light);color:#001eb0}
+.b-disc{background:#fde8ef;color:#8b1f45}
+.b-monthly{background:#f0f0f0;color:#4b4f58}
+.b-annual{background:#e0fdf6;color:#006b50}
+.b-qtrly{background:var(--eb-purple-light);color:#6b1faa}
+.b-norenew{background:#fde8ef;color:#8b1f45}
+.b-und{background:#fffae6;color:#7a5500}
+.b-fixed{background:var(--eb-blue-light);color:#001eb0}
+.b-variable{background:#fffae6;color:#7a5500}
+.b-renew{background:#e0fdf6;color:#006b50}
+
+/* ══ CARDS (no renew) ══ */
+.card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(295px,1fr));gap:12px;margin-bottom:20px}
+.acard{background:#fff;border-radius:10px;border:1.5px solid #e4e8f0;padding:16px;transition:all .15s}
+.acard:hover{box-shadow:0 4px 16px rgba(0,17,102,.09);border-color:#c5cce8}
+.acard-hdr{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:13px}
+.acard-title{font-size:13px;font-weight:700;color:var(--eb-navy);line-height:1.3}
+.acard-fields{display:grid;grid-template-columns:1fr 1fr;gap:7px 14px}
+.afl{font-size:10px;color:var(--eb-gray-mid);text-transform:uppercase;letter-spacing:.4px;font-weight:600;margin-bottom:2px}
+.afv{font-size:12px;font-weight:600;color:var(--eb-navy)}
+
+/* ══ UNDETERMINED LIST ══ */
+.und-list{display:flex;flex-direction:column;gap:6px}
+.und-row{background:#fff;border:1.5px solid #e4e8f0;border-radius:10px;padding:12px 16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;transition:all .15s}
+.und-row:hover{border-color:#c5cce8;box-shadow:0 2px 12px rgba(0,17,102,.07)}
+.und-name{font-size:13px;font-weight:700;color:var(--eb-navy);min-width:185px}
+.und-fields{display:flex;gap:18px;flex:1;flex-wrap:wrap}
+.und-field{font-size:12px;color:var(--eb-gray-dark)}
+.und-field b{color:var(--eb-navy);font-weight:700}
+
+/* ══ INFO BANNERS ══ */
+.info-banner{font-size:12px;margin-bottom:14px;padding:11px 16px;border-radius:8px;display:flex;align-items:center;gap:10px;line-height:1.5}
+.banner-warn{background:#fffae6;border:1.5px solid #ffe799;color:#6b4900}
+.banner-danger{background:#fde8ef;border:1.5px solid #f9b8cc;color:#7a1530}
+.banner-info{background:var(--eb-blue-light);border:1.5px solid #b3c0f5;color:#001166}
+.banner-success{background:var(--eb-teal-light);border:1.5px solid #9aeedd;color:#005040}
+.info-banner i{font-size:16px;flex-shrink:0}
+
+/* ══ CHARTS ══ */
+.chart-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px}
+.chart-card{background:#fff;border-radius:10px;border:1.5px solid #e4e8f0;padding:20px}
+.chart-card h3{font-size:13px;font-weight:700;color:var(--eb-navy);margin-bottom:16px;display:flex;align-items:center;gap:8px}
+.chart-card h3 .cdot{width:8px;height:8px;border-radius:50%;background:var(--eb-purple);flex-shrink:0}
+.legend{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}
+.leg-item{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--eb-gray-dark)}
+.leg-dot{width:10px;height:10px;border-radius:2px;flex-shrink:0}
+
+/* ══ SUMMARY TABLE (Spend view) ══ */
+.summary-card{background:#fff;border-radius:10px;border:1.5px solid #e4e8f0;padding:20px;margin-bottom:16px}
+.summary-card h3{font-size:14px;font-weight:700;color:var(--eb-navy);margin-bottom:14px;display:flex;align-items:center;gap:8px}
+.summary-card h3 i{color:var(--eb-purple);font-size:16px}
+.totals-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:16px}
+.total-item{background:var(--eb-navy-light);border-radius:8px;padding:12px 14px}
+.total-item .ti-label{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--eb-navy);margin-bottom:4px}
+.total-item .ti-value{font-size:18px;font-weight:700;color:var(--eb-purple)}
+
+/* ══ AUTH OVERLAY ══ */
+.auth-overlay{position:fixed;inset:0;background:var(--eb-navy);display:flex;align-items:center;justify-content:center;z-index:9999;flex-direction:column;gap:20px}
+.auth-overlay.hidden{display:none}
+.auth-box{background:#fff;border-radius:16px;padding:40px 44px;max-width:420px;width:90%;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.auth-box h2{font-size:22px;font-weight:700;color:var(--eb-navy);margin-bottom:8px}
+.auth-box p{font-size:13px;color:var(--eb-gray-dark);margin-bottom:24px;line-height:1.6}
+.auth-box .skip-btn{margin-top:12px;font-size:12px;color:var(--eb-gray-dark);text-decoration:underline;cursor:pointer;background:none;border:none;font-family:inherit}
+
+/* ══ LOADING SPINNER ══ */
+.spinner-wrap{display:flex;align-items:center;justify-content:center;padding:40px;gap:12px;font-size:13px;color:var(--eb-gray-dark)}
+.spinner{width:20px;height:20px;border:2.5px solid var(--eb-gray);border-top-color:var(--eb-purple);border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ══ TOAST ══ */
+.toast-wrap{position:fixed;bottom:20px;right:20px;z-index:9998;display:flex;flex-direction:column;gap:8px}
+.toast{padding:11px 16px;border-radius:8px;font-size:12px;font-weight:500;display:flex;align-items:center;gap:10px;box-shadow:0 4px 16px rgba(0,0,0,.15);animation:slideIn .25s ease;max-width:320px}
+@keyframes slideIn{from{transform:translateX(100%);opacity:0}to{transform:translateX(0);opacity:1}}
+.toast-info{background:var(--eb-navy);color:#fff}
+.toast-success{background:#006b50;color:#fff}
+.toast-warn{background:#7a5500;color:#fff}
+.toast i{font-size:16px;flex-shrink:0}
+
+/* ══ MODAL ══ */
+.modal-bg{position:fixed;inset:0;background:rgba(0,17,102,.45);z-index:500;display:none;align-items:center;justify-content:center}
+.modal-bg.open{display:flex}
+.modal{background:#fff;border-radius:14px;padding:28px;width:560px;max-width:95vw;max-height:90vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,.2)}
+.modal h3{font-size:17px;font-weight:700;color:var(--eb-navy);margin-bottom:18px;display:flex;align-items:center;justify-content:space-between}
+.modal h3 button{background:none;border:none;cursor:pointer;font-size:18px;color:var(--eb-gray-dark);padding:2px}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px}
+.form-field{display:flex;flex-direction:column;gap:4px}
+.form-field.full{grid-column:1/-1}
+.form-field label{font-size:11px;font-weight:700;color:var(--eb-gray-dark);text-transform:uppercase;letter-spacing:.4px}
+.form-field input,.form-field select,.form-field textarea{font-size:13px;padding:8px 11px;border:1.5px solid #e4e8f0;border-radius:7px;color:var(--eb-navy);font-family:inherit;outline:none;transition:border-color .15s}
+.form-field input:focus,.form-field select:focus,.form-field textarea:focus{border-color:var(--eb-purple)}
+.form-field textarea{resize:vertical;min-height:70px}
+.modal-footer{display:flex;justify-content:flex-end;gap:8px;margin-top:20px;padding-top:16px;border-top:1px solid #e4e8f0}
+
+/* ══ SCROLLBARS ══ */
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#d8dced;border-radius:3px}
+::-webkit-scrollbar-thumb:hover{background:#b0b8d8}
+
+/* ══ RESPONSIVE ══ */
+@media(max-width:900px){
+  .sidebar{display:none}
+  .main-content{margin-left:0}
+  .chart-grid{grid-template-columns:1fr}
+  .metrics{grid-template-columns:1fr 1fr}
+  .form-grid{grid-template-columns:1fr}
+}
+@media(max-width:600px){
+  .metrics{grid-template-columns:1fr}
+  .tab-bar{flex-direction:column;width:100%}
+}
+
+/* ══ UTILITY ══ */
+.hidden{display:none!important}
+.text-navy{color:var(--eb-navy)}
+.text-purple{color:var(--eb-purple)}
+.fw700{font-weight:700}
+</style>
+</head>
+<body>
+
+<!-- ══ AUTH OVERLAY ══ -->
+<div class="auth-overlay" id="authOverlay">
+  <div class="auth-box">
+    <svg viewBox="0 0 340 64" height="38" fill="none" xmlns="http://www.w3.org/2000/svg" style="margin-bottom:20px">
+      <text x="0" y="44" font-family="'Segoe UI',system-ui,sans-serif" font-size="40" font-weight="700" fill="#001166" letter-spacing="-1">employbridge</text>
+      <path d="M2 56 Q170 40 338 56" stroke="#9933EB" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+    </svg>
+    <h2>IT Software Manager</h2>
+    <p>Sign in with your Employbridge Microsoft account to access the application portfolio, or continue with demo data to explore the tool.</p>
+    <button class="btn btn-primary" style="width:100%;justify-content:center;padding:11px" onclick="signIn()">
+      <i class="ti ti-brand-windows"></i> Sign in with Microsoft
+    </button>
+    <button class="skip-btn" onclick="skipAuth()">Continue with demo data →</button>
+  </div>
+</div>
+
+<!-- ══ TOPBAR ══ -->
+<header class="topbar">
+  <a class="logo-wrap" href="#" onclick="navigate('portfolio');return false;">
+    <svg viewBox="0 0 320 58" height="32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Employbridge">
+      <text x="0" y="40" font-family="'Segoe UI',system-ui,sans-serif" font-size="36" font-weight="700" fill="#ffffff" letter-spacing="-1">employbridge</text>
+      <path d="M2 50 Q160 36 318 50" stroke="#9933EB" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <text x="305" y="20" font-family="sans-serif" font-size="11" fill="rgba(255,255,255,0.5)">™</text>
+    </svg>
+  </a>
+  <div class="topbar-div"></div>
+  <span class="topbar-title">IT Software Manager</span>
+  <div class="topbar-right">
+    <span class="topbar-pill" id="topbarYear">FY 2026</span>
+    <button class="topbar-btn" title="Refresh data" onclick="refreshData()"><i class="ti ti-refresh"></i></button>
+    <button class="topbar-btn" title="Notifications"><i class="ti ti-bell"></i></button>
+    <span class="topbar-user-name" id="topbarUser"></span>
+    <div class="topbar-avatar" title="Account" onclick="toggleUserMenu()"><i class="ti ti-user" id="avatarIcon"></i></div>
+  </div>
+</header>
+
+<!-- ══ APP SHELL ══ -->
+<div class="app-shell">
+
+  <!-- SIDEBAR -->
+  <nav class="sidebar">
+    <div class="nav-section">Portfolio</div>
+    <div class="nav-item active" id="nav-portfolio" onclick="navigate('portfolio')">
+      <i class="ti ti-apps"></i> Application Manager
+      <span class="nav-count" id="nc-total">—</span>
+    </div>
+    <div class="nav-item" id="nav-spend" onclick="navigate('spend')">
+      <i class="ti ti-chart-area-line"></i> Spend Analytics
+    </div>
+    <div class="nav-item" id="nav-calendar" onclick="navigate('calendar')">
+      <i class="ti ti-calendar-event"></i> Renewal Calendar
+    </div>
+
+    <div class="nav-section">Management</div>
+    <div class="nav-item" id="nav-contracts" onclick="navigate('contracts')">
+      <i class="ti ti-file-invoice-dollar"></i> Contracts
+      <span class="nav-count" id="nc-renew">—</span>
+    </div>
+    <div class="nav-item" id="nav-vendors" onclick="navigate('vendors')">
+      <i class="ti ti-building-store"></i> Vendors
+    </div>
+    <div class="nav-item" id="nav-iam" onclick="navigate('iam')">
+      <i class="ti ti-key"></i> IAM Access
+    </div>
+
+    <div class="nav-section">Reports</div>
+    <div class="nav-item" id="nav-aop" onclick="navigate('aop')">
+      <i class="ti ti-report"></i> AOP Summary
+    </div>
+    <div class="nav-item" onclick="exportCSV()">
+      <i class="ti ti-download"></i> Export to CSV
+    </div>
+
+    <div class="nav-section">Settings</div>
+    <div class="nav-item" id="nav-settings" onclick="navigate('settings')">
+      <i class="ti ti-settings"></i> Preferences
+    </div>
+
+    <div class="sidebar-footer">
+      <p>Employbridge IT<br>Internal Tool — v1.0</p>
+      <div class="data-source-badge" id="dsBadge">
+        <div class="ds-dot" id="dsDot"></div>
+        <span id="dsLabel">Demo Data</span>
+      </div>
+    </div>
+  </nav>
+
+  <!-- MAIN CONTENT -->
+  <main class="main-content">
+
+    <!-- ━━ VIEW: PORTFOLIO ━━ -->
+    <div class="view active" id="view-portfolio">
+      <div class="page-header">
+        <div class="ph-left">
+          <h2>Application Portfolio</h2>
+          <p>Track, manage, and optimize software contracts across the enterprise</p>
+        </div>
+        <div class="ph-actions">
+          <button class="btn btn-secondary" onclick="exportCSV()"><i class="ti ti-download"></i> Export CSV</button>
+          <button class="btn btn-secondary" onclick="navigate('spend')"><i class="ti ti-chart-donut-3"></i> Charts</button>
+          <button class="btn btn-primary" onclick="openAddModal()"><i class="ti ti-plus"></i> Add Application</button>
+        </div>
+      </div>
+
+      <div class="metrics" id="metrics"></div>
+
+      <div class="tab-bar">
+        <button class="tab active" id="ptab-calendar" onclick="switchPortfolioTab('calendar',this)">
+          <i class="ti ti-calendar-stats"></i> Renewal Calendar <span class="tcnt" id="tc-cal">0</span>
+        </button>
+        <button class="tab" id="ptab-norenew" onclick="switchPortfolioTab('norenew',this)">
+          <i class="ti ti-ban"></i> Not Renewing <span class="tcnt" id="tc-nr">0</span>
+        </button>
+        <button class="tab" id="ptab-und" onclick="switchPortfolioTab('und',this)">
+          <i class="ti ti-question-mark"></i> Undetermined <span class="tcnt" id="tc-und">0</span>
+        </button>
+        <button class="tab" id="ptab-all" onclick="switchPortfolioTab('all',this)">
+          <i class="ti ti-list"></i> All Applications <span class="tcnt" id="tc-all">0</span>
+        </button>
+      </div>
+
+      <!-- CALENDAR PANE -->
+      <div class="tab-pane active" id="pane-calendar">
+        <div class="filter-bar">
+          <span class="filter-label"><i class="ti ti-adjustments-horizontal"></i> Filter</span>
+          <input type="text" id="searchBox" placeholder="Search applications..." style="width:190px">
+          <div class="filter-sep"></div>
+          <select id="ownerFilter"><option value="">All business owners</option></select>
+          <select id="freqFilter"><option value="">All frequencies</option><option>Monthly</option><option>Annual</option><option>Quarterly</option></select>
+          <select id="stageFilter"><option value="">All stages</option><option>Active</option><option>Evaluation</option><option>New</option><option>Discontinuing</option></select>
+          <select id="monthFilter"><option value="">All months</option></select>
+          <span class="filter-count" id="filterCount"></span>
+        </div>
+        <div id="calendarBody"></div>
+      </div>
+
+      <!-- NO RENEW PANE -->
+      <div class="tab-pane" id="pane-norenew">
+        <div class="info-banner banner-danger">
+          <i class="ti ti-alert-circle"></i>
+          These applications are flagged for non-renewal. Confirm decommission plans with application and IT owners before contract end dates.
+        </div>
+        <div class="card-grid" id="noRenewGrid"></div>
+      </div>
+
+      <!-- UNDETERMINED PANE -->
+      <div class="tab-pane" id="pane-und">
+        <div class="info-banner banner-warn">
+          <i class="ti ti-alert-triangle"></i>
+          Renewal decisions pending. Action required from business and IT owners — review before notification deadlines.
+        </div>
+        <div class="und-list" id="undList"></div>
+      </div>
+
+      <!-- ALL APPS PANE -->
+      <div class="tab-pane" id="pane-all">
+        <div class="filter-bar">
+          <span class="filter-label"><i class="ti ti-adjustments-horizontal"></i> Filter</span>
+          <input type="text" id="allSearch" placeholder="Search all applications..." style="width:200px">
+          <div class="filter-sep"></div>
+          <select id="allDecision"><option value="">All decisions</option><option>Renew</option><option>No Renew</option><option>Undetermined</option></select>
+          <select id="allOwner"><option value="">All owners</option></select>
+          <select id="allStage"><option value="">All stages</option><option>Active</option><option>Evaluation</option><option>New</option><option>Discontinuing</option></select>
+        </div>
+        <div class="tbl-wrap">
+          <table class="app-table" id="allAppsTable">
+            <thead>
+              <tr>
+                <th onclick="sortAll('name')">Application <i class="ti ti-selector sort-icon"></i></th>
+                <th onclick="sortAll('decision')">Decision <i class="ti ti-selector sort-icon"></i></th>
+                <th onclick="sortAll('renewMonth')">Renewal Month <i class="ti ti-selector sort-icon"></i></th>
+                <th onclick="sortAll('owner')">Business Owner <i class="ti ti-selector sort-icon"></i></th>
+                <th onclick="sortAll('stage')">Stage <i class="ti ti-selector sort-icon"></i></th>
+                <th onclick="sortAll('acv')">Annual CV <i class="ti ti-selector sort-icon"></i></th>
+                <th onclick="sortAll('aop')">2026 AOP <i class="ti ti-selector sort-icon"></i></th>
+                <th onclick="sortAll('freq')">Pay Freq <i class="ti ti-selector sort-icon"></i></th>
+                <th onclick="sortAll('vf')">Type <i class="ti ti-selector sort-icon"></i></th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="allAppsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ━━ VIEW: SPEND ANALYTICS ━━ -->
+    <div class="view" id="view-spend">
+      <div class="page-header">
+        <div class="ph-left"><h2>Spend Analytics</h2><p>Contract value breakdown and forecasting</p></div>
+        <div class="ph-actions">
+          <button class="btn btn-secondary" onclick="exportCSV()"><i class="ti ti-download"></i> Export</button>
+        </div>
+      </div>
+      <div class="summary-card">
+        <h3><i class="ti ti-cash"></i> Portfolio Summary</h3>
+        <div class="totals-row" id="spendTotals"></div>
+      </div>
+      <div class="chart-grid">
+        <div class="chart-card">
+          <h3><span class="cdot"></span> Renewals by Month</h3>
+          <div style="position:relative;height:200px"><canvas id="chartMonth" role="img" aria-label="Bar chart of renewals per month"></canvas></div>
+        </div>
+        <div class="chart-card">
+          <h3><span class="cdot"></span> Decision Breakdown</h3>
+          <div class="legend" id="decLegend"></div>
+          <div style="position:relative;height:170px"><canvas id="chartDec" role="img" aria-label="Doughnut: decision breakdown"></canvas></div>
+        </div>
+      </div>
+      <div class="chart-grid">
+        <div class="chart-card">
+          <h3><span class="cdot"></span> ACV by Business Owner</h3>
+          <div style="position:relative;height:280px"><canvas id="chartOwner" role="img" aria-label="Horizontal bar: ACV by owner"></canvas></div>
+        </div>
+        <div class="chart-card">
+          <h3><span class="cdot"></span> ACV by Pay Frequency</h3>
+          <div class="legend" id="freqLegend"></div>
+          <div style="position:relative;height:200px"><canvas id="chartFreq" role="img" aria-label="Doughnut: ACV by frequency"></canvas></div>
+        </div>
+      </div>
+      <div class="chart-grid">
+        <div class="chart-card">
+          <h3><span class="cdot"></span> ACV by Stage</h3>
+          <div class="legend" id="stageLegend"></div>
+          <div style="position:relative;height:200px"><canvas id="chartStage" role="img" aria-label="Doughnut: ACV by stage"></canvas></div>
+        </div>
+        <div class="chart-card">
+          <h3><span class="cdot"></span> Fixed vs Variable by Owner</h3>
+          <div style="position:relative;height:200px"><canvas id="chartVF" role="img" aria-label="Stacked bar: fixed vs variable by owner"></canvas></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ━━ VIEW: RENEWAL CALENDAR ━━ -->
+    <div class="view" id="view-calendar">
+      <div class="page-header">
+        <div class="ph-left"><h2>Renewal Calendar</h2><p>Upcoming contract renewals and notification deadlines</p></div>
+      </div>
+      <div id="calendarTimeline"></div>
+    </div>
+
+    <!-- ━━ VIEW: CONTRACTS ━━ -->
+    <div class="view" id="view-contracts">
+      <div class="page-header">
+        <div class="ph-left"><h2>Active Contracts</h2><p>Renewing applications and contract details</p></div>
+        <div class="ph-actions">
+          <button class="btn btn-secondary" onclick="exportCSV()"><i class="ti ti-download"></i> Export</button>
+          <button class="btn btn-primary" onclick="openAddModal()"><i class="ti ti-plus"></i> Add Contract</button>
+        </div>
+      </div>
+      <div class="tbl-wrap">
+        <table class="app-table">
+          <thead><tr>
+            <th>Application</th><th>Stage</th><th>Annual CV</th><th>Total CV</th>
+            <th>2026 AOP</th><th>Contract Term</th><th>Renewal Month</th>
+            <th>Pay Freq</th><th>Type</th><th>Business Owner</th>
+          </tr></thead>
+          <tbody id="contractsBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ━━ VIEW: VENDORS ━━ -->
+    <div class="view" id="view-vendors">
+      <div class="page-header">
+        <div class="ph-left"><h2>Vendor Summary</h2><p>Aggregated contract value by business owner / rollup</p></div>
+      </div>
+      <div id="vendorGrid"></div>
+    </div>
+
+    <!-- ━━ VIEW: IAM ━━ -->
+    <div class="view" id="view-iam">
+      <div class="page-header">
+        <div class="ph-left"><h2>IAM Access</h2><p>Application access and identity management overview</p></div>
+      </div>
+      <div class="info-banner banner-info">
+        <i class="ti ti-info-circle"></i>
+        IAM data is sourced from your SharePoint sheet. Connect to live data to populate this view with real access records.
+      </div>
+      <div id="iamGrid"></div>
+    </div>
+
+    <!-- ━━ VIEW: AOP ━━ -->
+    <div class="view" id="view-aop">
+      <div class="page-header">
+        <div class="ph-left"><h2>2026 AOP Summary</h2><p>Annual operating plan vs contract value by business unit</p></div>
+        <div class="ph-actions"><button class="btn btn-secondary" onclick="exportCSV()"><i class="ti ti-download"></i> Export</button></div>
+      </div>
+      <div id="aopContent"></div>
+    </div>
+
+    <!-- ━━ VIEW: SETTINGS ━━ -->
+    <div class="view" id="view-settings">
+      <div class="page-header">
+        <div class="ph-left"><h2>Settings & Data Source</h2><p>Configure SharePoint connection and preferences</p></div>
+      </div>
+
+      <div class="summary-card">
+        <h3><i class="ti ti-brand-windows"></i> Microsoft Graph API — SharePoint Connection</h3>
+        <div class="info-banner banner-info" style="margin-bottom:16px">
+          <i class="ti ti-info-circle"></i>
+          To connect to your real SharePoint Excel file, an IT admin needs to register an Azure AD app and paste the credentials below. The app will then pull live data from your spreadsheet automatically.
+        </div>
+        <div class="form-grid" style="margin-bottom:16px">
+          <div class="form-field">
+            <label>Azure Tenant ID</label>
+            <input type="text" id="cfg-tenant" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" value="">
+          </div>
+          <div class="form-field">
+            <label>Azure Client (App) ID</label>
+            <input type="text" id="cfg-client" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" value="">
+          </div>
+          <div class="form-field">
+            <label>SharePoint Site URL</label>
+            <input type="text" id="cfg-site" placeholder="https://employbridge.sharepoint.com/sites/IT" value="">
+          </div>
+          <div class="form-field">
+            <label>Excel File Path</label>
+            <input type="text" id="cfg-file" placeholder="/sites/IT/Shared Documents/App Tracker.xlsx" value="">
+          </div>
+          <div class="form-field">
+            <label>Excel Sheet Name</label>
+            <input type="text" id="cfg-sheet" placeholder="Applications" value="">
+          </div>
+          <div class="form-field">
+            <label>Data Mode</label>
+            <select id="cfg-mode">
+              <option value="demo">Demo Data (current)</option>
+              <option value="live">Live SharePoint Data</option>
+            </select>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button class="btn btn-primary" onclick="saveSettings()"><i class="ti ti-device-floppy"></i> Save Settings</button>
+          <button class="btn btn-secondary" onclick="testConnection()"><i class="ti ti-plug"></i> Test Connection</button>
+        </div>
+      </div>
+
+      <div class="summary-card">
+        <h3><i class="ti ti-columns"></i> SharePoint Column Mapping</h3>
+        <p style="font-size:12px;color:var(--eb-gray-dark);margin-bottom:14px">Map your SharePoint column headers to the fields used in this tool. These are pre-filled with your existing column names.</p>
+        <div class="form-grid">
+          <div class="form-field"><label>Application Name</label><input value="Application Name" id="map-name"></div>
+          <div class="form-field"><label>Application Owner</label><input value="Application Owner" id="map-appowner"></div>
+          <div class="form-field"><label>Business Owner</label><input value="Business Owner" id="map-bizowner"></div>
+          <div class="form-field"><label>IT Owner</label><input value="IT Owner" id="map-itowner"></div>
+          <div class="form-field"><label>Decision</label><input value="Decision" id="map-decision"></div>
+          <div class="form-field"><label>Stage</label><input value="Stage" id="map-stage"></div>
+          <div class="form-field"><label>Annual Contract Value</label><input value="Annual Contract Value" id="map-acv"></div>
+          <div class="form-field"><label>Renewal Month</label><input value="Renewal Month" id="map-month"></div>
+          <div class="form-field"><label>Renewal Year</label><input value="Renewal Year" id="map-year"></div>
+          <div class="form-field"><label>Pay Frequency</label><input value="Pay Frequency" id="map-freq"></div>
+          <div class="form-field"><label>2026 AOP</label><input value="2026 AOP" id="map-aop"></div>
+          <div class="form-field"><label>Contract Term</label><input value="Current Contract Term" id="map-term"></div>
+          <div class="form-field"><label>Total Contract Value</label><input value="Total Contract Value" id="map-tcv"></div>
+          <div class="form-field"><label>Business Unit / Rollup</label><input value="Business Unit" id="map-rollup"></div>
+        </div>
+        <div style="margin-top:14px">
+          <button class="btn btn-primary" onclick="saveMapping()"><i class="ti ti-device-floppy"></i> Save Mapping</button>
+        </div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<!-- ══ ADD / EDIT MODAL ══ -->
+<div class="modal-bg" id="appModal">
+  <div class="modal">
+    <h3 id="modalTitle">Add Application <button onclick="closeModal()"><i class="ti ti-x"></i></button></h3>
+    <input type="hidden" id="editId" value="">
+    <div class="form-grid">
+      <div class="form-field full"><label>Application Name *</label><input id="f-name" placeholder="e.g. Salesforce CRM"></div>
+      <div class="form-field"><label>Business Owner *</label><select id="f-owner"></select></div>
+      <div class="form-field"><label>Decision</label>
+        <select id="f-decision"><option>Renew</option><option>No Renew</option><option>Undetermined</option></select></div>
+      <div class="form-field"><label>Stage</label>
+        <select id="f-stage"><option>Active</option><option>Evaluation</option><option>New</option><option>Discontinuing</option></select></div>
+      <div class="form-field"><label>Rollup</label><select id="f-rollup"></select></div>
+      <div class="form-field"><label>Annual Contract Value ($)</label><input id="f-acv" type="number" placeholder="50000"></div>
+      <div class="form-field"><label>2026 AOP ($)</label><input id="f-aop" type="number" placeholder="50000"></div>
+      <div class="form-field"><label>Total Contract Value ($)</label><input id="f-tcv" type="number" placeholder="150000"></div>
+      <div class="form-field"><label>Renewal Month</label>
+        <select id="f-month"><option value="0">January</option><option value="1">February</option><option value="2">March</option><option value="3">April</option><option value="4">May</option><option value="5">June</option><option value="6">July</option><option value="7">August</option><option value="8">September</option><option value="9">October</option><option value="10">November</option><option value="11">December</option></select></div>
+      <div class="form-field"><label>Contract Term</label>
+        <select id="f-term"><option>1 Year</option><option>2 Years</option><option>3 Years</option><option>Month-to-Month</option></select></div>
+      <div class="form-field"><label>Pay Frequency</label>
+        <select id="f-freq"><option>Annual</option><option>Monthly</option><option>Quarterly</option></select></div>
+      <div class="form-field"><label>Variable / Fixed</label>
+        <select id="f-vf"><option>Fixed</option><option>Variable</option></select></div>
+      <div class="form-field full"><label>Notes</label><textarea id="f-notes" placeholder="Additional notes..."></textarea></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveApp()"><i class="ti ti-device-floppy"></i> Save Application</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ TOAST CONTAINER ══ -->
+<div class="toast-wrap" id="toastWrap"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+/* ══════════════════════════════════════════════════════
+   AZURE AD / GRAPH API CONFIGURATION
+   Replace with real values to connect to SharePoint.
+   Leave as-is to run on demo data.
+══════════════════════════════════════════════════════ */
+const AZURE_CONFIG = {
+  tenantId:    'YOUR_TENANT_ID',
+  clientId:    'YOUR_CLIENT_ID',
+  siteUrl:     'https://employbridge.sharepoint.com/sites/IT',
+  filePath:    '/sites/IT/Shared Documents/App Tracker.xlsx',
+  sheetName:   'Applications',
+};
+const USE_LIVE_DATA = false; // Set to true after configuring Azure above
+
+/* ══ SEEDED RANDOM ══ */
+let S=42;
+function sr(){S=(S*16807)%2147483647;return(S-1)/2147483646;}
+function sp(a){return a[Math.floor(sr()*a.length)];}
+function sn(a,b){return Math.floor(sr()*(b-a+1))+a;}
+
+/* ══ DUMMY DATA GENERATION ══ */
+const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const APP_NAMES=['Salesforce CRM','Microsoft 365','Slack','Zoom','Jira','Confluence','GitHub','ServiceNow','Workday HCM','NetSuite ERP','Tableau','Power BI','DocuSign','Adobe Creative Cloud','Zendesk','HubSpot Marketing','Okta SSO','CrowdStrike','Splunk SIEM','AWS Enterprise','Azure Subscription','Google Workspace','Snowflake','Databricks','MuleSoft Integration','Twilio SMS','SendGrid Email','Pendo Analytics','Mixpanel','Amplitude','LucidChart','Miro Whiteboard','Monday.com','Asana PM','Notion Workspace','Figma Design','Loom Video','Calendly','Intercom Support','PagerDuty','New Relic APM','Datadog Monitoring','Terraform Cloud','Docker Hub','Artifactory','SonarQube','Veracode SAST','Qualys VM','LogicMonitor','BambooHR'];
+const OWNERS=['Finance','Engineering','HR','Marketing','Operations','Legal','IT','Product','Sales','Security'];
+const STAGES=['Active','Active','Active','Active','Evaluation','New','Discontinuing'];
+const FREQS=['Annual','Annual','Annual','Monthly','Quarterly'];
+const DECISIONS=['Renew','Renew','Renew','Renew','No Renew','Undetermined'];
+const TERMS=['1 Year','2 Years','3 Years','Month-to-Month','1 Year','1 Year'];
+const CATEGORIES=['Productivity','Security','Analytics','Infrastructure','HR & People','Finance','Marketing','Developer Tools','Communication','Collaboration'];
+const SUBCATEGORIES=['SaaS','PaaS','IaaS','On-Premise','Hybrid'];
+
+function generateDummyData(){
+  return APP_NAMES.map((name,i)=>{
+    const acv=sn(5,500)*1000;
+    return{
+      id:i, name,
+      renewMonth:sn(0,11), rollup:sp(OWNERS), stage:sp(STAGES),
+      acv, owner:sp(OWNERS), aop:Math.round(acv*(.9+sr()*.2)),
+      term:sp(TERMS), totalCV:acv*sn(1,3), freq:sp(FREQS),
+      vf:sr()>.5?'Fixed':'Variable', decision:sp(DECISIONS),
+      category:sp(CATEGORIES), subcategory:sp(SUBCATEGORIES),
+      notes:'', autoRenew:sr()>.6,
+      appOwner:sp(['John Smith','Jane Doe','Mike Johnson','Sarah Lee','Tom Chen']),
+      itOwner:sp(['IT Team','DevOps','Security','Infrastructure']),
+    };
+  });
+}
+
+/* ══ STATE ══ */
+let APPS = [];
+let currentUser = null;
+let chartsBuilt = false;
+let sortKey = 'name'; let sortAsc = true;
+let activePortfolioTab = 'calendar';
+
+/* ══ HELPERS ══ */
+function fmt(v){if(!v||isNaN(v))return'—';v=Number(v);if(v>=1000000)return'$'+(v/1000000).toFixed(1)+'M';if(v>=1000)return'$'+(v/1000).toFixed(0)+'K';return'$'+v.toLocaleString();}
+function stageCls(s){return{Active:'b-active',Evaluation:'b-eval',New:'b-new',Discontinuing:'b-disc'}[s]||'b-monthly';}
+function freqCls(f){return{Monthly:'b-monthly',Annual:'b-annual',Quarterly:'b-qtrly'}[f]||'b-monthly';}
+function decisionCls(d){return{Renew:'b-renew','No Renew':'b-norenew',Undetermined:'b-und'}[d]||'b-monthly';}
+
+function toast(msg,type='info'){
+  const tw=document.getElementById('toastWrap');
+  const t=document.createElement('div');
+  const icons={info:'ti-info-circle',success:'ti-check',warn:'ti-alert-triangle'};
+  t.className=`toast toast-${type}`;
+  t.innerHTML=`<i class="ti ${icons[type]||icons.info}"></i> ${msg}`;
+  tw.appendChild(t);
+  setTimeout(()=>t.remove(),3500);
+}
+
+/* ══ AUTH ══ */
+function signIn(){
+  toast('Microsoft SSO not configured — running on demo data','warn');
+  skipAuth();
+}
+function skipAuth(){
+  document.getElementById('authOverlay').classList.add('hidden');
+  init();
+}
+function toggleUserMenu(){
+  if(currentUser) toast(`Signed in as: ${currentUser}`,'info');
+  else toast('Running on demo data — sign in for live SharePoint access','warn');
+}
+
+/* ══ INIT ══ */
+function init(){
+  APPS = generateDummyData();
+  populateFilters();
+  buildMetrics();
+  buildCalendar(APPS.filter(a=>a.decision==='Renew'));
+  buildNoRenew();
+  buildUndetermined();
+  buildAllApps();
+  buildContracts();
+  buildVendors();
+  buildIAM();
+  buildAOP();
+  updateNavCounts();
+  document.getElementById('dsLabel').textContent = 'Demo Data (50 apps)';
+  document.getElementById('dsDot').style.background = '#f0a500';
+  toast('Loaded 50 demo applications','success');
+}
+
+function refreshData(){
+  chartsBuilt=false;
+  S=42;
+  APPS=generateDummyData();
+  buildMetrics(); buildCalendar(APPS.filter(a=>a.decision==='Renew'));
+  buildNoRenew(); buildUndetermined(); buildAllApps(); buildContracts(); buildVendors(); buildIAM(); buildAOP();
+  updateNavCounts();
+  if(document.getElementById('view-spend').classList.contains('active')){chartsBuilt=false;buildCharts();}
+  toast('Data refreshed','success');
+}
+
+function updateNavCounts(){
+  document.getElementById('nc-total').textContent = APPS.length;
+  document.getElementById('nc-renew').textContent = APPS.filter(a=>a.decision==='Renew').length;
+  document.getElementById('tc-cal').textContent = APPS.filter(a=>a.decision==='Renew').length;
+  document.getElementById('tc-nr').textContent = APPS.filter(a=>a.decision==='No Renew').length;
+  document.getElementById('tc-und').textContent = APPS.filter(a=>a.decision==='Undetermined').length;
+  document.getElementById('tc-all').textContent = APPS.length;
+}
+
+/* ══ NAVIGATION ══ */
+function navigate(view){
+  document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
+  document.getElementById('view-'+view)?.classList.add('active');
+  document.getElementById('nav-'+view)?.classList.add('active');
+  if(view==='spend'&&!chartsBuilt)buildCharts();
+}
+
+/* ══ PORTFOLIO TABS ══ */
+function switchPortfolioTab(pane,btn){
+  activePortfolioTab=pane;
+  document.querySelectorAll('.tab-pane').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('#view-portfolio .tab').forEach(b=>b.classList.remove('active'));
+  document.getElementById('pane-'+pane)?.classList.add('active');
+  btn.classList.add('active');
+}
+
+/* ══ FILTERS ══ */
+function populateFilters(){
+  const owners=[...new Set(APPS.map(a=>a.owner))].sort();
+  ['ownerFilter','allOwner'].forEach(id=>{
+    const sel=document.getElementById(id);
+    const def=sel.options[0].outerHTML;
+    sel.innerHTML=def;
+    owners.forEach(o=>{const opt=document.createElement('option');opt.value=o;opt.textContent=o;sel.appendChild(opt);});
+  });
+  // Owner for modal
+  ['f-owner','f-rollup'].forEach(id=>{
+    const sel=document.getElementById(id);
+    sel.innerHTML='';
+    owners.forEach(o=>{const opt=document.createElement('option');opt.value=o;opt.textContent=o;sel.appendChild(opt);});
+  });
+  // Month filter
+  const mf=document.getElementById('monthFilter');
+  MONTHS.forEach((m,i)=>{const opt=document.createElement('option');opt.value=i;opt.textContent=m;mf.appendChild(opt);});
+}
+
+['searchBox','ownerFilter','freqFilter','stageFilter','monthFilter'].forEach(id=>{
+  setTimeout(()=>{
+    document.getElementById(id)?.addEventListener('input',applyFilters);
+    document.getElementById(id)?.addEventListener('change',applyFilters);
+  },100);
+});
+['allSearch','allDecision','allOwner','allStage'].forEach(id=>{
+  setTimeout(()=>{
+    document.getElementById(id)?.addEventListener('input',buildAllApps);
+    document.getElementById(id)?.addEventListener('change',buildAllApps);
+  },100);
+});
+
+function applyFilters(){
+  const q=document.getElementById('searchBox').value.toLowerCase();
+  const ow=document.getElementById('ownerFilter').value;
+  const fr=document.getElementById('freqFilter').value;
+  const st=document.getElementById('stageFilter').value;
+  const mo=document.getElementById('monthFilter').value;
+  let renewing=APPS.filter(a=>a.decision==='Renew');
+  let filtered=renewing.filter(a=>{
+    if(q&&!a.name.toLowerCase().includes(q))return false;
+    if(ow&&a.owner!==ow)return false;
+    if(fr&&a.freq!==fr)return false;
+    if(st&&a.stage!==st)return false;
+    if(mo!==''&&a.renewMonth!==parseInt(mo))return false;
+    return true;
+  });
+  document.getElementById('filterCount').textContent = filtered.length+' of '+renewing.length+' renewing apps';
+  buildCalendar(filtered);
+}
+
+/* ══ METRICS ══ */
+function buildMetrics(){
+  const renewing=APPS.filter(a=>a.decision==='Renew');
+  const noRenew=APPS.filter(a=>a.decision==='No Renew');
+  const und=APPS.filter(a=>a.decision==='Undetermined');
+  const rACV=renewing.reduce((t,a)=>t+a.acv,0);
+  const tACV=APPS.reduce((t,a)=>t+a.acv,0);
+  const aop=APPS.reduce((t,a)=>t+a.aop,0);
+  document.getElementById('metrics').innerHTML=`
+    <div class="mc"><div class="mc-bar" style="background:var(--eb-navy)"></div>
+      <div class="mc-label">Total Applications</div><div class="mc-value">${APPS.length}</div>
+      <div class="mc-sub">Across all business units</div><i class="ti ti-apps mc-icon"></i></div>
+    <div class="mc"><div class="mc-bar" style="background:var(--eb-teal)"></div>
+      <div class="mc-label">Renewing</div><div class="mc-value" style="color:#006b50">${renewing.length}</div>
+      <div class="mc-sub">${Math.round(renewing.length/APPS.length*100)}% of portfolio</div><i class="ti ti-circle-check mc-icon"></i></div>
+    <div class="mc"><div class="mc-bar" style="background:#e24b4a"></div>
+      <div class="mc-label">Not Renewing</div><div class="mc-value" style="color:#8b1f45">${noRenew.length}</div>
+      <div class="mc-sub">Decommission planned</div><i class="ti ti-ban mc-icon"></i></div>
+    <div class="mc"><div class="mc-bar" style="background:#f0a500"></div>
+      <div class="mc-label">Undetermined</div><div class="mc-value" style="color:#7a5500">${und.length}</div>
+      <div class="mc-sub">Pending decision</div><i class="ti ti-question-mark mc-icon"></i></div>
+    <div class="mc"><div class="mc-bar" style="background:var(--eb-purple)"></div>
+      <div class="mc-label">Renewing ACV</div><div class="mc-value" style="color:var(--eb-purple)">${fmt(rACV)}</div>
+      <div class="mc-sub">of ${fmt(tACV)} total</div><i class="ti ti-cash mc-icon"></i></div>
+    <div class="mc"><div class="mc-bar" style="background:var(--eb-blue)"></div>
+      <div class="mc-label">2026 AOP</div><div class="mc-value" style="color:var(--eb-blue)">${fmt(aop)}</div>
+      <div class="mc-sub">Annual operating plan</div><i class="ti ti-report-money mc-icon"></i></div>`;
+}
+
+/* ══ CALENDAR ══ */
+function buildCalendar(list){
+  const byM={};MONTHS.forEach((_,i)=>byM[i]=[]);
+  list.forEach(a=>byM[a.renewMonth].push(a));
+  let html='';
+  MONTHS.forEach((m,mi)=>{
+    const arr=byM[mi];
+    const tot=arr.reduce((t,a)=>t+a.acv,0);
+    const aop=arr.reduce((t,a)=>t+a.aop,0);
+    const isOpen=arr.length>0;
+    html+=`<div class="month-block">
+      <div class="mhdr${isOpen?' open':''}" id="mh${mi}" onclick="toggleM(${mi})">
+        <div class="mhdr-icon"><i class="ti ti-calendar-month"></i></div>
+        <span class="mhdr-name">${m} 2026</span>
+        <span class="mhdr-pill">${arr.length} app${arr.length!==1?'s':''}</span>
+        <span class="mhdr-acv">ACV: <b>${fmt(tot)}</b></span>
+        <span class="mhdr-aop">AOP: <b>${fmt(aop)}</b></span>
+        <i class="ti ti-chevron-down mhdr-chev"></i>
+      </div>
+      <div id="mb${mi}" class="mbody" style="display:${isOpen?'block':'none'}">`;
+    if(arr.length){
+      html+=`<div class="tbl-wrap"><table class="app-table"><thead><tr>
+        <th>Application Name</th><th>Rollup</th><th>Stage</th>
+        <th>Annual CV</th><th>Business Owner</th><th>2026 AOP</th>
+        <th>Contract Term</th><th>Total CV</th><th>Pay Freq</th><th>Type</th><th></th>
+      </tr></thead><tbody>`;
+      arr.forEach(a=>{
+        html+=`<tr>
+          <td><div class="app-name-cell"><div class="app-dot"></div>${a.name}</div></td>
+          <td>${a.rollup}</td>
+          <td><span class="badge ${stageCls(a.stage)}">${a.stage}</span></td>
+          <td style="font-weight:700;color:var(--eb-navy)">${fmt(a.acv)}</td>
+          <td>${a.owner}</td><td>${fmt(a.aop)}</td><td>${a.term}</td>
+          <td>${fmt(a.totalCV)}</td>
+          <td><span class="badge ${freqCls(a.freq)}">${a.freq}</span></td>
+          <td><span class="badge ${a.vf==='Fixed'?'b-fixed':'b-variable'}">${a.vf}</span></td>
+          <td><button class="btn btn-secondary btn-sm" onclick="openEditModal(${a.id})"><i class="ti ti-edit"></i></button></td>
+        </tr>`;
+      });
+      html+='</tbody></table></div>';
+    } else {
+      html+=`<div class="empty-month"><i class="ti ti-calendar-off"></i>No renewals scheduled this month</div>`;
+    }
+    html+='</div></div>';
+  });
+  document.getElementById('calendarBody').innerHTML=html;
+}
+function toggleM(mi){
+  const h=document.getElementById('mh'+mi),b=document.getElementById('mb'+mi);
+  b.style.display=h.classList.toggle('open')?'block':'none';
+}
+
+/* ══ NO RENEW ══ */
+function buildNoRenew(){
+  document.getElementById('noRenewGrid').innerHTML=APPS.filter(a=>a.decision==='No Renew').map(a=>`
+    <div class="acard">
+      <div class="acard-hdr">
+        <div class="acard-title">${a.name}</div>
+        <span class="badge b-norenew"><i class="ti ti-ban"></i> No Renew</span>
+      </div>
+      <div class="acard-fields">
+        <div><div class="afl">Renewal</div><div class="afv">${MONTHS[a.renewMonth].substring(0,3)} 2026</div></div>
+        <div><div class="afl">Rollup</div><div class="afv">${a.rollup}</div></div>
+        <div><div class="afl">Stage</div><div class="afv"><span class="badge ${stageCls(a.stage)}">${a.stage}</span></div></div>
+        <div><div class="afl">Annual CV</div><div class="afv">${fmt(a.acv)}</div></div>
+        <div><div class="afl">Owner</div><div class="afv">${a.owner}</div></div>
+        <div><div class="afl">2026 AOP</div><div class="afv">${fmt(a.aop)}</div></div>
+        <div><div class="afl">Term</div><div class="afv">${a.term}</div></div>
+        <div><div class="afl">Total CV</div><div class="afv">${fmt(a.totalCV)}</div></div>
+        <div><div class="afl">Pay Freq</div><div class="afv"><span class="badge ${freqCls(a.freq)}">${a.freq}</span></div></div>
+        <div><div class="afl">Type</div><div class="afv"><span class="badge ${a.vf==='Fixed'?'b-fixed':'b-variable'}">${a.vf}</span></div></div>
+      </div>
+    </div>`).join('');
+}
+
+/* ══ UNDETERMINED ══ */
+function buildUndetermined(){
+  document.getElementById('undList').innerHTML=APPS.filter(a=>a.decision==='Undetermined').map(a=>`
+    <div class="und-row">
+      <div class="und-name">${a.name}</div>
+      <div class="und-fields">
+        <div class="und-field"><b>${MONTHS[a.renewMonth].substring(0,3)} 2026</b></div>
+        <div class="und-field">ACV <b>${fmt(a.acv)}</b></div>
+        <div class="und-field">Owner <b>${a.owner}</b></div>
+        <div class="und-field">AOP <b>${fmt(a.aop)}</b></div>
+        <div class="und-field"><span class="badge ${freqCls(a.freq)}">${a.freq}</span></div>
+        <div class="und-field"><span class="badge b-und"><i class="ti ti-question-mark"></i> Undetermined</span></div>
+        <div class="und-field" style="margin-left:auto">
+          <button class="btn btn-secondary btn-sm" onclick="openEditModal(${a.id})"><i class="ti ti-edit"></i> Update</button>
+        </div>
+      </div>
+    </div>`).join('');
+}
+
+/* ══ ALL APPS TABLE ══ */
+function buildAllApps(){
+  const q=(document.getElementById('allSearch')?.value||'').toLowerCase();
+  const dec=document.getElementById('allDecision')?.value||'';
+  const ow=document.getElementById('allOwner')?.value||'';
+  const st=document.getElementById('allStage')?.value||'';
+  let list=[...APPS].filter(a=>{
+    if(q&&!a.name.toLowerCase().includes(q))return false;
+    if(dec&&a.decision!==dec)return false;
+    if(ow&&a.owner!==ow)return false;
+    if(st&&a.stage!==st)return false;
+    return true;
+  });
+  list.sort((a,b)=>{
+    let av=a[sortKey],bv=b[sortKey];
+    if(typeof av==='string')av=av.toLowerCase();
+    if(typeof bv==='string')bv=bv.toLowerCase();
+    return sortAsc?(av>bv?1:-1):(av<bv?1:-1);
+  });
+  document.getElementById('allAppsBody').innerHTML=list.map(a=>`
+    <tr>
+      <td><div class="app-name-cell"><div class="app-dot" style="background:${a.decision==='Renew'?'var(--eb-teal)':a.decision==='No Renew'?'#e24b4a':'#f0a500'}"></div>${a.name}</div></td>
+      <td><span class="badge ${decisionCls(a.decision)}">${a.decision}</span></td>
+      <td>${MONTHS[a.renewMonth].substring(0,3)}</td>
+      <td>${a.owner}</td>
+      <td><span class="badge ${stageCls(a.stage)}">${a.stage}</span></td>
+      <td style="font-weight:700">${fmt(a.acv)}</td>
+      <td>${fmt(a.aop)}</td>
+      <td><span class="badge ${freqCls(a.freq)}">${a.freq}</span></td>
+      <td><span class="badge ${a.vf==='Fixed'?'b-fixed':'b-variable'}">${a.vf}</span></td>
+      <td style="display:flex;gap:4px">
+        <button class="btn btn-secondary btn-sm" onclick="openEditModal(${a.id})"><i class="ti ti-edit"></i></button>
+        <button class="btn btn-danger btn-sm" onclick="deleteApp(${a.id})"><i class="ti ti-trash"></i></button>
+      </td>
+    </tr>`).join('');
+}
+
+function sortAll(key){
+  if(sortKey===key)sortAsc=!sortAsc; else{sortKey=key;sortAsc=true;}
+  buildAllApps();
+}
+
+/* ══ CONTRACTS VIEW ══ */
+function buildContracts(){
+  document.getElementById('contractsBody').innerHTML=APPS.filter(a=>a.decision==='Renew').map(a=>`
+    <tr>
+      <td><div class="app-name-cell"><div class="app-dot"></div>${a.name}</div></td>
+      <td><span class="badge ${stageCls(a.stage)}">${a.stage}</span></td>
+      <td style="font-weight:700">${fmt(a.acv)}</td>
+      <td>${fmt(a.totalCV)}</td>
+      <td>${fmt(a.aop)}</td>
+      <td>${a.term}</td>
+      <td>${MONTHS[a.renewMonth]}</td>
+      <td><span class="badge ${freqCls(a.freq)}">${a.freq}</span></td>
+      <td><span class="badge ${a.vf==='Fixed'?'b-fixed':'b-variable'}">${a.vf}</span></td>
+      <td>${a.owner}</td>
+    </tr>`).join('');
+}
+
+/* ══ VENDORS VIEW ══ */
+function buildVendors(){
+  const byOwner={};
+  APPS.forEach(a=>{
+    if(!byOwner[a.rollup])byOwner[a.rollup]={rollup:a.rollup,count:0,acv:0,aop:0,renew:0,norenew:0,und:0};
+    const o=byOwner[a.rollup];
+    o.count++;o.acv+=a.acv;o.aop+=a.aop;
+    if(a.decision==='Renew')o.renew++;
+    else if(a.decision==='No Renew')o.norenew++;
+    else o.und++;
+  });
+  const rows=Object.values(byOwner).sort((a,b)=>b.acv-a.acv);
+  document.getElementById('vendorGrid').innerHTML=`
+    <div class="tbl-wrap">
+      <table class="app-table">
+        <thead><tr>
+          <th>Business Unit / Rollup</th><th>Total Apps</th><th>Total ACV</th>
+          <th>2026 AOP</th><th>Renewing</th><th>Not Renewing</th><th>Undetermined</th>
+        </tr></thead>
+        <tbody>${rows.map(r=>`
+          <tr>
+            <td style="font-weight:700">${r.rollup}</td>
+            <td>${r.count}</td>
+            <td style="font-weight:700;color:var(--eb-purple)">${fmt(r.acv)}</td>
+            <td>${fmt(r.aop)}</td>
+            <td><span class="badge b-renew">${r.renew}</span></td>
+            <td><span class="badge b-norenew">${r.norenew}</span></td>
+            <td><span class="badge b-und">${r.und}</span></td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>`;
+}
+
+/* ══ IAM VIEW ══ */
+function buildIAM(){
+  document.getElementById('iamGrid').innerHTML=`
+    <div class="tbl-wrap">
+      <table class="app-table">
+        <thead><tr>
+          <th>Application</th><th>IT Owner</th><th>App Owner</th>
+          <th>Category</th><th>Stage</th><th>Auto Renew</th><th>Decision</th>
+        </tr></thead>
+        <tbody>${APPS.map(a=>`
+          <tr>
+            <td><div class="app-name-cell"><div class="app-dot" style="background:${a.decision==='Renew'?'var(--eb-teal)':'#e24b4a'}"></div>${a.name}</div></td>
+            <td>${a.itOwner}</td><td>${a.appOwner}</td>
+            <td><span class="badge b-monthly">${a.category}</span></td>
+            <td><span class="badge ${stageCls(a.stage)}">${a.stage}</span></td>
+            <td><span class="badge ${a.autoRenew?'b-active':'b-norenew'}">${a.autoRenew?'Yes':'No'}</span></td>
+            <td><span class="badge ${decisionCls(a.decision)}">${a.decision}</span></td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>`;
+}
+
+/* ══ AOP VIEW ══ */
+function buildAOP(){
+  const byOwner={};
+  APPS.forEach(a=>{
+    if(!byOwner[a.owner])byOwner[a.owner]={owner:a.owner,apps:[],totalACV:0,totalAOP:0};
+    byOwner[a.owner].apps.push(a);
+    byOwner[a.owner].totalACV+=a.acv;
+    byOwner[a.owner].totalAOP+=a.aop;
+  });
+  const rows=Object.values(byOwner).sort((a,b)=>b.totalAOP-a.totalAOP);
+  const grandACV=rows.reduce((t,r)=>t+r.totalACV,0);
+  const grandAOP=rows.reduce((t,r)=>t+r.totalAOP,0);
+  document.getElementById('aopContent').innerHTML=`
+    <div class="summary-card">
+      <h3><i class="ti ti-report-money"></i> 2026 AOP vs Annual Contract Value</h3>
+      <div class="totals-row">
+        <div class="total-item"><div class="ti-label">Total 2026 AOP</div><div class="ti-value">${fmt(grandAOP)}</div></div>
+        <div class="total-item"><div class="ti-label">Total Portfolio ACV</div><div class="ti-value">${fmt(grandACV)}</div></div>
+        <div class="total-item"><div class="ti-label">Variance (AOP vs ACV)</div><div class="ti-value" style="color:${grandAOP>=grandACV?'#006b50':'#8b1f45'}">${fmt(Math.abs(grandAOP-grandACV))} ${grandAOP>=grandACV?'under':'over'}</div></div>
+      </div>
+      <div class="tbl-wrap">
+        <table class="app-table">
+          <thead><tr><th>Business Owner</th><th>Applications</th><th>Total ACV</th><th>2026 AOP</th><th>Variance</th><th>% of Portfolio AOP</th></tr></thead>
+          <tbody>${rows.map(r=>{
+            const variance=r.totalAOP-r.totalACV;
+            const pct=Math.round(r.totalAOP/grandAOP*100);
+            return`<tr>
+              <td style="font-weight:700">${r.owner}</td>
+              <td>${r.apps.length}</td>
+              <td>${fmt(r.totalACV)}</td>
+              <td style="font-weight:700;color:var(--eb-purple)">${fmt(r.totalAOP)}</td>
+              <td style="color:${variance>=0?'#006b50':'#8b1f45'};font-weight:600">${variance>=0?'+':''}${fmt(Math.abs(variance))}</td>
+              <td>
+                <div style="display:flex;align-items:center;gap:8px">
+                  <div style="flex:1;height:6px;background:#e4e8f0;border-radius:3px;overflow:hidden">
+                    <div style="width:${pct}%;height:100%;background:var(--eb-purple);border-radius:3px"></div>
+                  </div>
+                  <span style="font-size:11px;font-weight:700;color:var(--eb-navy);min-width:28px">${pct}%</span>
+                </div>
+              </td>
+            </tr>`;
+          }).join('')}</tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+/* ══ CHARTS ══ */
+function buildCharts(){
+  if(chartsBuilt)return;chartsBuilt=true;
+  const renewing=APPS.filter(a=>a.decision==='Renew');
+  const noRenew=APPS.filter(a=>a.decision==='No Renew');
+  const und=APPS.filter(a=>a.decision==='Undetermined');
+
+  // Spend totals
+  const tACV=APPS.reduce((t,a)=>t+a.acv,0);
+  const tAOP=APPS.reduce((t,a)=>t+a.aop,0);
+  const tTCV=APPS.reduce((t,a)=>t+a.totalCV,0);
+  document.getElementById('spendTotals').innerHTML=`
+    <div class="total-item"><div class="ti-label">Total Portfolio ACV</div><div class="ti-value">${fmt(tACV)}</div></div>
+    <div class="total-item"><div class="ti-label">Renewing ACV</div><div class="ti-value">${fmt(renewing.reduce((t,a)=>t+a.acv,0))}</div></div>
+    <div class="total-item"><div class="ti-label">2026 AOP</div><div class="ti-value">${fmt(tAOP)}</div></div>
+    <div class="total-item"><div class="ti-label">Total Contract Value</div><div class="ti-value">${fmt(tTCV)}</div></div>`;
+
+  // Month bar
+  const mc=Array(12).fill(0);renewing.forEach(a=>mc[a.renewMonth]++);
+  new Chart(document.getElementById('chartMonth'),{type:'bar',
+    data:{labels:MONTHS.map(m=>m.substring(0,3)),datasets:[{label:'Renewals',data:mc,backgroundColor:'#9933EB',borderRadius:5,hoverBackgroundColor:'#7a1fcc'}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{display:false},ticks:{font:{size:11}}},y:{ticks:{stepSize:1,font:{size:11}},grid:{color:'rgba(0,17,102,.04)'}}}}});
+
+  // Decision donut
+  const dcol=['#001166','#e24b4a','#9933EB'];
+  const dlbl=['Renewing','Not Renewing','Undetermined'];
+  document.getElementById('decLegend').innerHTML=dlbl.map((l,i)=>`<span class="leg-item"><span class="leg-dot" style="background:${dcol[i]}"></span>${l} (${[renewing.length,noRenew.length,und.length][i]})</span>`).join('');
+  new Chart(document.getElementById('chartDec'),{type:'doughnut',
+    data:{labels:dlbl,datasets:[{data:[renewing.length,noRenew.length,und.length],backgroundColor:dcol,borderWidth:3,borderColor:'#fff',hoverOffset:5}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}}}});
+
+  // ACV by owner
+  const oa={};APPS.forEach(a=>{oa[a.owner]=(oa[a.owner]||0)+a.acv;});
+  const os=Object.entries(oa).sort((a,b)=>b[1]-a[1]);
+  new Chart(document.getElementById('chartOwner'),{type:'bar',
+    data:{labels:os.map(o=>o[0]),datasets:[{label:'ACV',data:os.map(o=>Math.round(o[1]/1000)),backgroundColor:'#001166',borderRadius:4,hoverBackgroundColor:'#9933EB'}]},
+    options:{responsive:true,maintainAspectRatio:false,indexAxis:'y',plugins:{legend:{display:false}},scales:{x:{ticks:{callback:v=>'$'+v+'K',font:{size:10}},grid:{color:'rgba(0,17,102,.04)'}},y:{grid:{display:false},ticks:{font:{size:11}}}}}});
+
+  // Freq donut
+  const fa={Monthly:0,Annual:0,Quarterly:0};APPS.forEach(a=>{fa[a.freq]=(fa[a.freq]||0)+a.acv;});
+  const fc2=['#9933EB','#001166','#00EEBB'];
+  const fl=Object.keys(fa);
+  document.getElementById('freqLegend').innerHTML=fl.map((l,i)=>`<span class="leg-item"><span class="leg-dot" style="background:${fc2[i]}"></span>${l} — ${fmt(fa[l])}</span>`).join('');
+  new Chart(document.getElementById('chartFreq'),{type:'doughnut',
+    data:{labels:fl,datasets:[{data:Object.values(fa),backgroundColor:fc2,borderWidth:3,borderColor:'#fff',hoverOffset:5}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}}}});
+
+  // Stage donut
+  const sa={};APPS.forEach(a=>{sa[a.stage]=(sa[a.stage]||0)+a.acv;});
+  const sc2=['#001166','#9933EB','#00EEBB','#e24b4a'];
+  const sl=Object.keys(sa);
+  document.getElementById('stageLegend').innerHTML=sl.map((l,i)=>`<span class="leg-item"><span class="leg-dot" style="background:${sc2[i%sc2.length]}"></span>${l}</span>`).join('');
+  new Chart(document.getElementById('chartStage'),{type:'doughnut',
+    data:{labels:sl,datasets:[{data:Object.values(sa),backgroundColor:sc2,borderWidth:3,borderColor:'#fff',hoverOffset:5}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}}}});
+
+  // Fixed vs Variable stacked
+  const uniqueOwners=[...new Set(APPS.map(a=>a.rollup))].sort();
+  const fixedD=uniqueOwners.map(o=>Math.round(APPS.filter(a=>a.rollup===o&&a.vf==='Fixed').reduce((t,a)=>t+a.acv,0)/1000));
+  const varD=uniqueOwners.map(o=>Math.round(APPS.filter(a=>a.rollup===o&&a.vf==='Variable').reduce((t,a)=>t+a.acv,0)/1000));
+  new Chart(document.getElementById('chartVF'),{type:'bar',
+    data:{labels:uniqueOwners,datasets:[
+      {label:'Fixed',data:fixedD,backgroundColor:'#001166',borderRadius:4},
+      {label:'Variable',data:varD,backgroundColor:'#9933EB',borderRadius:4}
+    ]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:true,position:'top',labels:{font:{size:11},boxWidth:10,padding:12}}},scales:{x:{stacked:true,grid:{display:false},ticks:{font:{size:10}}},y:{stacked:true,ticks:{callback:v=>'$'+v+'K',font:{size:10}},grid:{color:'rgba(0,17,102,.04)'}}}}});
+}
+
+/* ══ ADD / EDIT MODAL ══ */
+function openAddModal(){
+  document.getElementById('modalTitle').innerHTML='Add Application <button onclick="closeModal()"><i class="ti ti-x"></i></button>';
+  document.getElementById('editId').value='';
+  ['f-name','f-acv','f-aop','f-tcv','f-notes'].forEach(id=>document.getElementById(id).value='');
+  document.getElementById('appModal').classList.add('open');
+}
+function openEditModal(id){
+  const a=APPS.find(x=>x.id===id);if(!a)return;
+  document.getElementById('modalTitle').innerHTML=`Edit: ${a.name} <button onclick="closeModal()"><i class="ti ti-x"></i></button>`;
+  document.getElementById('editId').value=id;
+  document.getElementById('f-name').value=a.name;
+  document.getElementById('f-owner').value=a.owner;
+  document.getElementById('f-rollup').value=a.rollup;
+  document.getElementById('f-decision').value=a.decision;
+  document.getElementById('f-stage').value=a.stage;
+  document.getElementById('f-acv').value=a.acv;
+  document.getElementById('f-aop').value=a.aop;
+  document.getElementById('f-tcv').value=a.totalCV;
+  document.getElementById('f-month').value=a.renewMonth;
+  document.getElementById('f-term').value=a.term;
+  document.getElementById('f-freq').value=a.freq;
+  document.getElementById('f-vf').value=a.vf;
+  document.getElementById('f-notes').value=a.notes||'';
+  document.getElementById('appModal').classList.add('open');
+}
+function closeModal(){document.getElementById('appModal').classList.remove('open');}
+function saveApp(){
+  const editId=document.getElementById('editId').value;
+  const name=document.getElementById('f-name').value.trim();
+  if(!name){toast('Application name is required','warn');return;}
+  const data={
+    name, owner:document.getElementById('f-owner').value,
+    rollup:document.getElementById('f-rollup').value,
+    decision:document.getElementById('f-decision').value,
+    stage:document.getElementById('f-stage').value,
+    acv:Number(document.getElementById('f-acv').value)||0,
+    aop:Number(document.getElementById('f-aop').value)||0,
+    totalCV:Number(document.getElementById('f-tcv').value)||0,
+    renewMonth:Number(document.getElementById('f-month').value),
+    term:document.getElementById('f-term').value,
+    freq:document.getElementById('f-freq').value,
+    vf:document.getElementById('f-vf').value,
+    notes:document.getElementById('f-notes').value,
+    category:'Other', subcategory:'SaaS', autoRenew:false,
+    appOwner:'', itOwner:'IT Team',
+  };
+  if(editId!==''){
+    const idx=APPS.findIndex(a=>a.id===Number(editId));
+    if(idx>=0)APPS[idx]={...APPS[idx],...data};
+    toast('Application updated','success');
+  } else {
+    data.id=Math.max(...APPS.map(a=>a.id))+1;
+    APPS.push(data);
+    toast('Application added','success');
+  }
+  closeModal();
+  buildMetrics();buildCalendar(APPS.filter(a=>a.decision==='Renew'));buildNoRenew();buildUndetermined();buildAllApps();buildContracts();buildVendors();buildAOP();updateNavCounts();
+  chartsBuilt=false;
+}
+function deleteApp(id){
+  if(!confirm('Remove this application from the portfolio?'))return;
+  APPS=APPS.filter(a=>a.id!==id);
+  buildMetrics();buildCalendar(APPS.filter(a=>a.decision==='Renew'));buildNoRenew();buildUndetermined();buildAllApps();buildContracts();buildVendors();buildAOP();updateNavCounts();
+  chartsBuilt=false;
+  toast('Application removed','warn');
+}
+
+/* ══ EXPORT CSV ══ */
+function exportCSV(){
+  const headers=['Application Name','Decision','Renewal Month','Rollup','Stage','Annual CV','2026 AOP','Total CV','Contract Term','Pay Frequency','Variable/Fixed','Business Owner','IT Owner','Category','Auto Renew','Notes'];
+  const rows=APPS.map(a=>[a.name,a.decision,MONTHS[a.renewMonth],a.rollup,a.stage,a.acv,a.aop,a.totalCV,a.term,a.freq,a.vf,a.owner,a.itOwner,a.category,a.autoRenew?'Yes':'No',a.notes||''].map(v=>`"${String(v).replace(/"/g,'""')}"`).join(','));
+  const csv=[headers.join(','),...rows].join('\n');
+  const blob=new Blob([csv],{type:'text/csv'});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');a.href=url;a.download='employbridge_app_portfolio_2026.csv';a.click();
+  URL.revokeObjectURL(url);
+  toast('CSV exported successfully','success');
+}
+
+/* ══ SETTINGS ══ */
+function saveSettings(){toast('Settings saved (demo mode active)','success');}
+function testConnection(){toast('Connection failed — Azure credentials not configured. Update Tenant ID and Client ID in Settings.','warn');}
+function saveMapping(){toast('Column mapping saved','success');}
+
+/* ══ SHOW AUTH ON LOAD ══ */
+window.addEventListener('load',()=>{
+  // Auto-skip if you want: skipAuth();
+  // Show auth screen by default:
+  // Already shown by CSS
+});
+</script>
+</body>
+</html>
